@@ -1,64 +1,78 @@
-import { useState, useEffect } from 'react'
-import { connectWallet, sendUSDC, getBalance } from '../lib/starkzap'
+import { useState } from 'react'
 import { sendClaimEmail } from '../lib/email'
+import { createTransaction, getProfile } from '../lib/supabase'
 
-function SendForm({ user }) {
-  const [tab, setTab] = useState('send')
+function SendForm({ user, profile, hideTabs = false, mode = 'send' }) {
+  const [tab, setTab] = useState(mode)
   const [toEmail, setToEmail] = useState('')
   const [amount, setAmount] = useState('')
   const [message, setMessage] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [balance, setBalance] = useState(null)
   const [paymentLink, setPaymentLink] = useState('')
   const [copied, setCopied] = useState(false)
+  const [recipientProfile, setRecipientProfile] = useState(null)
+  const [checkingRecipient, setCheckingRecipient] = useState(false)
 
-  useEffect(() => {
-    async function loadBalance() {
-      try {
-        const bal = await getBalance(user)
-        setBalance(bal)
-      } catch (e) {
-        console.log('balance error:', e)
-      }
+  const fromEmail = user?.email?.address || user?.google?.email
+
+  const checkRecipient = async (email) => {
+    if (!email || !email.includes('@')) return
+    setCheckingRecipient(true)
+    try {
+      const p = await getProfile(email)
+      setRecipientProfile(p)
+    } catch {
+      setRecipientProfile(null)
+    } finally {
+      setCheckingRecipient(false)
     }
-    if (user) loadBalance()
-  }, [user])
+  }
 
   const handleSend = async (e) => {
-  e.preventDefault()
-  setLoading(true)
-  setError('')
+    e.preventDefault()
+    setLoading(true)
+    setError('')
 
-  try {
-    const fromEmail = user?.email?.address || user?.google?.email
-    const claimLink = `${window.location.origin}/claim?from=${btoa(fromEmail)}&amount=${amount}&msg=${encodeURIComponent(message || '')}`
+    try {
+      const claimLink = `${window.location.origin}/claim?from=${btoa(fromEmail)}&amount=${amount}&msg=${encodeURIComponent(message || '')}`
 
-    await sendClaimEmail({
-      toEmail,
-      fromEmail,
-      amount,
-      message,
-      claimLink,
-    })
+      // save to supabase
+      await createTransaction({
+        from_email: fromEmail,
+        to_email: toEmail,
+        amount: parseFloat(amount),
+        message: message || null,
+        status: 'pending',
+      })
 
-    setSubmitted(true)
-    setToEmail('')
-    setAmount('')
-    setMessage('')
-    setTimeout(() => setSubmitted(false), 4000)
-  } catch (err) {
-    setError(err.message || 'something went wrong. try again.')
-  } finally {
-    setLoading(false)
+      // send email notification
+      await sendClaimEmail({
+        toEmail,
+        fromEmail,
+        amount,
+        message,
+        claimLink,
+        senderName: profile?.display_name || fromEmail,
+      })
+
+      setSubmitted(true)
+      setToEmail('')
+      setAmount('')
+      setMessage('')
+      setRecipientProfile(null)
+      setTimeout(() => setSubmitted(false), 4000)
+    } catch (err) {
+      setError(err.message || 'something went wrong. try again.')
+    } finally {
+      setLoading(false)
+    }
   }
-}
 
   const handleCreateLink = (e) => {
     e.preventDefault()
-    const senderEmail = user?.email?.address || user?.google?.email
-    const link = `${window.location.origin}/pay/${btoa(senderEmail)}?amount=${amount}&msg=${encodeURIComponent(message)}`
+    const link = `${window.location.origin}/pay/${btoa(fromEmail)}?amount=${amount}&msg=${encodeURIComponent(message)}`
     setPaymentLink(link)
   }
 
@@ -70,27 +84,22 @@ function SendForm({ user }) {
 
   return (
     <div className="send-form">
-      {balance !== null && (
-        <div className="balance-bar">
-          <span>balance</span>
-          <span className="balance-num">{balance}</span>
+      {!hideTabs && (
+        <div className="tabs">
+          <button
+            className={tab === 'send' ? 'active' : ''}
+            onClick={() => setTab('send')}
+          >
+            send
+          </button>
+          <button
+            className={tab === 'request' ? 'active' : ''}
+            onClick={() => setTab('request')}
+          >
+            request payment
+          </button>
         </div>
       )}
-
-      <div className="tabs">
-        <button
-          className={tab === 'send' ? 'active' : ''}
-          onClick={() => setTab('send')}
-        >
-          send
-        </button>
-        <button
-          className={tab === 'request' ? 'active' : ''}
-          onClick={() => setTab('request')}
-        >
-          request payment
-        </button>
-      </div>
 
       {tab === 'send' && (
         <form onSubmit={handleSend}>
@@ -100,10 +109,24 @@ function SendForm({ user }) {
               type="email"
               placeholder="friend@gmail.com"
               value={toEmail}
-              onChange={(e) => setToEmail(e.target.value)}
+              onChange={(e) => {
+                setToEmail(e.target.value)
+                checkRecipient(e.target.value)
+              }}
               required
             />
+            {checkingRecipient && (
+              <p className="recipient-check">checking...</p>
+            )}
+            {!checkingRecipient && toEmail && toEmail.includes('@') && (
+              <p className={`recipient-check ${recipientProfile ? 'found' : 'not-found'}`}>
+                {recipientProfile
+                  ? `✓ ${recipientProfile.display_name} is on safesend`
+                  : '⚠ not on safesend yet — they will receive an email to claim'}
+              </p>
+            )}
           </div>
+
           <div className="field">
             <label>amount (USDC)</label>
             <input
@@ -116,6 +139,7 @@ function SendForm({ user }) {
               required
             />
           </div>
+
           <div className="field">
             <label>message (optional)</label>
             <input

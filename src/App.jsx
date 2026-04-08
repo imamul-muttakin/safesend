@@ -1,8 +1,10 @@
+import { useState, useEffect, useRef } from 'react'
 import { usePrivy } from '@privy-io/react-auth'
-import { useEffect, useState, useRef } from 'react'
-import SendForm from './components/SendForm'
-import './App.css'
 import FAQ from './components/FAQ'
+import Setup from './pages/Setup'
+import Dashboard from './components/Dashboard'
+import { getProfile } from './lib/supabase'
+import './App.css'
 
 function Counter({ target }) {
   const [count, setCount] = useState(0)
@@ -60,9 +62,21 @@ function FadeIn({ children, delay = 0 }) {
   )
 }
 
-
 function App() {
   const { ready, authenticated, login, logout, user } = usePrivy()
+  const [profile, setProfile] = useState(null)
+  const [profileLoaded, setProfileLoaded] = useState(false)
+
+  useEffect(() => {
+    async function loadProfile() {
+      if (!authenticated || !user) return
+      const email = user?.email?.address || user?.google?.email
+      const p = await getProfile(email)
+      setProfile(p)
+      setProfileLoaded(true)
+    }
+    loadProfile()
+  }, [authenticated, user])
 
   if (!ready) return (
     <div className="loading-screen">
@@ -95,46 +109,46 @@ function App() {
           </div>
 
           <div className="stats">
-  <div className="stat-card">
-    <div className="stat-num">$0</div>
-    <div className="stat-label">gas paid ever</div>
-  </div>
-  <div className="stat-card">
-    <div className="stat-num">&lt;2s</div>
-    <div className="stat-label">transaction time</div>
-  </div>
-  <div className="stat-card">
-    <div className="stat-num">100%</div>
-    <div className="stat-label">self custody</div>
-  </div>
-  <div className="stat-card">
-    <div className="stat-num">48hr</div>
-    <div className="stat-label">auto refund</div>
-  </div>
-</div>
+            <div className="stat-card">
+              <div className="stat-num">$0</div>
+              <div className="stat-label">gas paid ever</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-num">&lt;2s</div>
+              <div className="stat-label">transaction time</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-num">100%</div>
+              <div className="stat-label">self custody</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-num">48hr</div>
+              <div className="stat-label">auto refund</div>
+            </div>
+          </div>
 
           <div className="features-grid">
-  {[
-    { icon: '→', title: 'email to email', desc: "send to anyone. they don't need a wallet or any crypto knowledge." },
-    { icon: '0', title: 'zero gas fees', desc: 'sponsored by avnu paymaster. you and your recipient pay nothing.' },
-    { icon: '%', title: 'earns yield', desc: 'unclaimed funds earn yield automatically until the recipient claims.' },
-    { icon: '↩', title: 'auto refund', desc: 'if unclaimed in 48 hours, funds return to you automatically.' },
-    { icon: '"', title: 'send a message', desc: 'attach a personal note with every payment. like a digital envelope.' },
-    { icon: '#', title: 'payment links', desc: 'create a payment request link. share it anywhere. get paid instantly.' },
-  ].map((f, i) => (
-    <FadeIn key={i} delay={i * 0.08}>
-      <div className="feat-card">
-        <div className="feat-icon">{f.icon}</div>
-        <h3>{f.title}</h3>
-        <p>{f.desc}</p>
-      </div>
-    </FadeIn>
-  ))}
-</div>
+            {[
+              { icon: '→', title: 'email to email', desc: "send to anyone. they don't need a wallet or any crypto knowledge." },
+              { icon: '0', title: 'zero gas fees', desc: 'sponsored by avnu paymaster. you and your recipient pay nothing.' },
+              { icon: '%', title: 'earns yield', desc: 'unclaimed funds earn yield automatically until the recipient claims.' },
+              { icon: '↩', title: 'auto refund', desc: 'if unclaimed in 48 hours, funds return to you automatically.' },
+              { icon: '"', title: 'send a message', desc: 'attach a personal note with every payment. like a digital envelope.' },
+              { icon: '#', title: 'payment links', desc: 'create a payment request link. share it anywhere. get paid instantly.' },
+            ].map((f, i) => (
+              <FadeIn key={i} delay={i * 0.08}>
+                <div className="feat-card">
+                  <div className="feat-icon">{f.icon}</div>
+                  <h3>{f.title}</h3>
+                  <p>{f.desc}</p>
+                </div>
+              </FadeIn>
+            ))}
+          </div>
 
-<FadeIn delay={0}>
-  <FAQ />
-</FadeIn>
+          <FadeIn delay={0}>
+            <FAQ />
+          </FadeIn>
 
           <FadeIn delay={0}>
             <div className="cta">
@@ -149,17 +163,22 @@ function App() {
             <span>built with starkzap SDK on starknet</span>
           </footer>
         </div>
-      ) : (
-        <div className="dashboard">
-          <header className="dash-header">
-            <div className="logo">SafeSend</div>
-            <div className="user-pill">
-              <span>{user?.email?.address || user?.google?.email}</span>
-              <button onClick={logout}>logout</button>
-            </div>
-          </header>
-          <SendForm user={user} />
+      ) : !profileLoaded ? (
+        <div className="loading-screen">
+          <div className="loader"></div>
         </div>
+      ) : !profile ? (
+        <Setup user={user} onComplete={async () => {
+          const email = user?.email?.address || user?.google?.email
+          const p = await getProfile(email)
+          setProfile(p)
+        }} />
+      ) : (
+        <Dashboard
+          user={user}
+          profile={profile}
+          onLogout={logout}
+        />
       )}
     </div>
   )

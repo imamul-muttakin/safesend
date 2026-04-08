@@ -9,9 +9,13 @@ createRoot(document.getElementById('root')).render(
     <PrivyProvider
       appId="cmnkfiohw007c0cl1spze3crx"
       config={{
-        loginMethods: ['email', 'google'],
+        loginMethods: ['email'],
         appearance: {
           theme: 'dark',
+        },
+        embeddedWallets: {
+          createOnLogin: 'users-without-wallets',
+          noPromptOnSignature: true,
         },
       }}
     >
